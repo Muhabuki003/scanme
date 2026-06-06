@@ -464,7 +464,8 @@
             updateStatus('Processing with DeepSeek', 'processing');
 
             try {
-                const response = await fetch('/api/deepseek', {
+                const response = await fetch('https://scanme.adrienmuhabukibusiness.workers.dev/api/deepseek', {
+
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
