@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Q&A Assistant</title>
+    <script async src="https://cdn.jsdelivr.net/npm/tesseract.js@v5.0.4/dist/tesseract.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Sohne', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #0f0f0f 0%, #1a1a1a 100%);
+            color: #e5e5e5;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            background: #141414;
+            border: 1px solid #2a2a2a;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            height: 90vh;
+        }
+
+        .header {
+            padding: 20px;
+            border-bottom: 1px solid #2a2a2a;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.4);
+        }
+
+        .header h1 {
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+        }
+
+        .header-right {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .api-info {
+            font-size: 11px;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #888;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #888;
+            transition: all 0.3s ease;
+        }
+
+        .status-dot.recording {
+            background: #ef4444;
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.6);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .status-dot.processing {
+            background: #3b82f6;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.6);
+            animation: pulse 1s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .main {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        @media (max-width: 768px) {
+            .main {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .section {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            min-height: 0;
+        }
+
+        .section-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+        }
+
+        .camera-container {
+            position: relative;
+            background: #0a0a0a;
+            border: 1px solid #2a2a2a;
+            border-radius: 8px;
+            overflow: hidden;
+            aspect-ratio: 4 / 3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #camera {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .camera-placeholder {
+            color: #555;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        .detected-text {
+            background: #1a1a1a;
+            border: 1px solid #2a2a2a;
+            border-radius: 8px;
+            padding: 16px;
+            font-family: 'Monaco', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #00d9ff;
+            max-height: 250px;
+            overflow-y: auto;
+            min-height: 100px;
+            white-space: pre-wrap;
+            word-break: break-word;
+            flex: 1;
+        }
+
+        .detected-text.empty {
+            color: #555;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .response-box {
+            background: #1a1a1a;
+            border: 1px solid #2a2a2a;
+            border-radius: 8px;
+            padding: 16px;
+            font-size: 13px;
+            line-height: 1.8;
+            color: #e5e5e5;
+            max-height: 250px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .response-box.empty {
+            color: #555;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .response-box.loading {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: #3b82f6;
+        }
+
+        .spinner {
+            width: 16px;
+            height: 16px;
+            border: 2px solid #333;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            padding: 20px;
+            border-top: 1px solid #2a2a2a;
+            background: rgba(0, 0, 0, 0.4);
+        }
+
+        button {
+            flex: 1;
+            padding: 12px 20px;
+            border: 1px solid #2a2a2a;
+            border-radius: 6px;
+            background: #1a1a1a;
+            color: #e5e5e5;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        button:hover {
+            background: #252525;
+            border-color: #3a3a3a;
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        button.primary {
+            background: #ef4444;
+            border-color: #dc2626;
+            color: white;
+        }
+
+        button.primary:hover {
+            background: #dc2626;
+            border-color: #b91c1c;
+        }
+
+        button.primary.recording {
+            animation: recordPulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes recordPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .settings {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            padding: 12px;
+            background: #0a0a0a;
+            border-radius: 6px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+
+        .setting-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+        }
+
+        input[type="range"] {
+            width: 100px;
+            height: 4px;
+            border-radius: 2px;
+            background: #2a2a2a;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            border: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Camera Q&A Assistant</h1>
+            <div class="header-right">
+                <div class="api-info">Powered by DeepSeek</div>
+                <div class="status">
+                    <div class="status-dot" id="statusDot"></div>
+                    <span id="statusText">Ready</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="main">
+            <div class="section">
+                <div class="section-label">Camera Feed</div>
+                <div class="camera-container">
+                    <video id="camera" playsinline muted></video>
+                    <div class="camera-placeholder" id="cameraPlaceholder">Camera not initialized</div>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-label">Detected Text</div>
+                <div class="settings">
+                    <div class="setting-item">
+                        <label for="intervalSlider">Scan Interval (ms):</label>
+                        <input type="range" id="intervalSlider" min="500" max="3000" step="250" value="1500">
+                        <span id="intervalValue">1500</span>
+                    </div>
+                </div>
+                <div class="detected-text empty" id="detectedText">Awaiting OCR scan...</div>
+            </div>
+        </div>
+
+        <div class="main" style="grid-template-columns: 1fr; max-height: 200px; margin-top: -20px; padding-top: 0;">
+            <div class="section">
+                <div class="section-label">DeepSeek Response</div>
+                <div class="response-box empty" id="responseBox">Waiting for questions...</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="primary" id="recordBtn">START RECORDING</button>
+            <button id="stopSpeakingBtn" disabled>Stop Speaking</button>
+            <button id="clearBtn">Clear</button>
+        </div>
+    </div>
+
+    <script>
+        const cameraPlaceholder = document.getElementById('cameraPlaceholder');
+        const video = document.getElementById('camera');
+        const recordBtn = document.getElementById('recordBtn');
+        const stopSpeakingBtn = document.getElementById('stopSpeakingBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const detectedText = document.getElementById('detectedText');
+        const responseBox = document.getElementById('responseBox');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const intervalSlider = document.getElementById('intervalSlider');
+        const intervalValue = document.getElementById('intervalValue');
+
+        let isRecording = false;
+        let ocrInterval = null;
+        let lastDetectedText = '';
+        let isSpeaking = false;
+        let currentScanInterval = 1500;
+        const synth = window.speechSynthesis;
+
+        // Update interval slider
+        intervalSlider.addEventListener('input', (e) => {
+            currentScanInterval = parseInt(e.target.value);
+            intervalValue.textContent = currentScanInterval;
+            if (isRecording) {
+                clearInterval(ocrInterval);
+                startOCRScanning();
+            }
+        });
+
+        // Initialize camera
+        async function initializeCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+                });
+                video.srcObject = stream;
+                cameraPlaceholder.style.display = 'none';
+                updateStatus('Ready', 'normal');
+            } catch (error) {
+                console.error('Camera access denied:', error);
+                cameraPlaceholder.textContent = 'Camera access denied. Please allow camera permissions.';
+                updateStatus('Camera access denied', 'error');
+            }
+        }
+
+        function updateStatus(text, type = 'normal') {
+            statusText.textContent = text;
+            statusDot.className = 'status-dot';
+            if (type === 'recording') statusDot.classList.add('recording');
+            if (type === 'processing') statusDot.classList.add('processing');
+        }
+
+        function startOCRScanning() {
+            ocrInterval = setInterval(async () => {
+                if (!isRecording) return;
+
+                const canvas = document.createElement('canvas');
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0);
+
+                try {
+                    updateStatus('Scanning...', 'processing');
+                    const result = await Tesseract.recognize(canvas, 'eng');
+                    const text = result.data.text.trim();
+
+                    if (text && text !== lastDetectedText) {
+                        lastDetectedText = text;
+                        detectedText.textContent = text;
+                        detectedText.classList.remove('empty');
+                        askDeepSeek(text);
+                    }
+                    updateStatus('Recording', 'recording');
+                } catch (error) {
+                    console.error('OCR error:', error);
+                }
+            }, currentScanInterval);
+        }
+
+        function stopOCRScanning() {
+            if (ocrInterval) {
+                clearInterval(ocrInterval);
+                ocrInterval = null;
+            }
+        }
+
+        async function askDeepSeek(question) {
+            if (!question || question.length < 3) return;
+
+            responseBox.innerHTML = '<div class="spinner"></div> <span>DeepSeek is thinking...</span>';
+            responseBox.classList.remove('empty');
+            updateStatus('Processing with DeepSeek', 'processing');
+
+            try {
+                const response = await fetch('/api/deepseek', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        messages: [
+                            {
+                                role: 'user',
+                                content: `Answer this question concisely and clearly (1-2 sentences if possible): ${question}`
+                            }
+                        ],
+                        max_tokens: 500
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API error: ${response.status}`);
+                }
+
+                const data = await response.json();
+                const answer = data.content[0].text;
+
+                responseBox.textContent = answer;
+                responseBox.classList.remove('empty');
+
+                speakAnswer(answer);
+                updateStatus('Speaking...', 'processing');
+            } catch (error) {
+                responseBox.textContent = `Error: ${error.message}`;
+                console.error('DeepSeek API error:', error);
+                updateStatus('Error', 'error');
+            }
+        }
+
+        function speakAnswer(text) {
+            synth.cancel();
+            isSpeaking = true;
+            stopSpeakingBtn.disabled = false;
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 1;
+            utterance.pitch = 1;
+
+            utterance.onend = () => {
+                isSpeaking = false;
+                stopSpeakingBtn.disabled = true;
+                if (isRecording) {
+                    updateStatus('Recording', 'recording');
+                }
+            };
+
+            synth.speak(utterance);
+        }
+
+        recordBtn.addEventListener('click', () => {
+            if (isRecording) {
+                isRecording = false;
+                stopOCRScanning();
+                synth.cancel();
+                recordBtn.classList.remove('recording');
+                recordBtn.textContent = 'START RECORDING';
+                updateStatus('Ready', 'normal');
+            } else {
+                isRecording = true;
+                lastDetectedText = '';
+                detectedText.innerHTML = '<div class="camera-placeholder">Scanning...</div>';
+                detectedText.classList.add('empty');
+                responseBox.innerHTML = '';
+                responseBox.classList.add('empty');
+                recordBtn.classList.add('recording');
+                recordBtn.textContent = 'STOP RECORDING';
+                startOCRScanning();
+                updateStatus('Recording', 'recording');
+            }
+        });
+
+        stopSpeakingBtn.addEventListener('click', () => {
+            synth.cancel();
+            isSpeaking = false;
+            stopSpeakingBtn.disabled = true;
+            if (isRecording) {
+                updateStatus('Recording', 'recording');
+            }
+        });
+
+        clearBtn.addEventListener('click', () => {
+            lastDetectedText = '';
+            detectedText.innerHTML = '<div class="camera-placeholder">Ready to scan</div>';
+            detectedText.classList.add('empty');
+            responseBox.innerHTML = '';
+            responseBox.classList.add('empty');
+        });
+
+        // Initialize on load
+        window.addEventListener('load', initializeCamera);
+    </script>
+</body>
+</html>
